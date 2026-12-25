@@ -62,6 +62,9 @@ Report
   --verbose                     Print where the time went.
   --coverage                    Write coverage/lcov.info.
   --coverage-path=<path>        Write the coverage there instead.
+  --coverage-per-file=<dir>     Also write the coverage of each test file on its
+                                own, to <dir>/<test file>.info. Slower, as each
+                                file then runs in a worker of its own.
   --live=<timeline|workers|log> Show worker progress with a rolling test timeline
                                 (default) or without, in interactive terminals.
                                 log prints the plain log of CI and pipes, a line

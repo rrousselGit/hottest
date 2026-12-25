@@ -26,6 +26,7 @@ const valueOptions = {
   'dart-define',
   'dart-flags',
   'coverage-path',
+  'coverage-per-file',
   'timeline-path',
   'live',
   'file-reporter',
@@ -95,6 +96,7 @@ class Options {
     required this.seed,
     required this.fileReporters,
     required this.coveragePath,
+    this.coveragePerFile,
     this.timelinePath,
     this.liveTimeline = true,
     this.liveLog = false,
@@ -150,6 +152,10 @@ class Options {
       'test' => Isolation.test,
       final other => throw UsageException('--isolation takes file or test, got $other'),
     };
+    final coveragePerFile = value('coverage-per-file');
+    if (coveragePerFile != null && (watch || isolation == Isolation.test)) {
+      throw UsageException('--coverage-per-file does not work with --watch or --isolation=test');
+    }
     final explicitWorkers = int.tryParse(value('workers') ?? '');
     return Options(
       workers: explicitWorkers ?? defaultWorkers,
@@ -170,7 +176,9 @@ class Options {
       shardIndex: shardIndex,
       seed: seed,
       fileReporters: fileReporters,
-      coveragePath: value('coverage-path') ?? (args.flag('coverage') ? 'coverage/lcov.info' : null),
+      coveragePath:
+          value('coverage-path') ?? (args.flag('coverage') || coveragePerFile != null ? 'coverage/lcov.info' : null),
+      coveragePerFile: coveragePerFile,
       liveTimeline: switch (value('live')) {
         null || 'timeline' => true,
         'workers' || 'log' => false,
@@ -269,6 +277,10 @@ class Options {
 
   /// Where lcov coverage goes, null without `--coverage`.
   final String? coveragePath;
+
+  /// The folder for the lcov coverage of each test file on its own, null
+  /// without `--coverage-per-file`.
+  final String? coveragePerFile;
   final String? timelinePath;
   final bool liveTimeline;
 
