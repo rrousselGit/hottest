@@ -266,6 +266,7 @@ class WorkerPool {
   Future<Worker> _spawn({Set<String> shard = const {}}) async {
     final worker = await Worker.start(WorkerId(_nextId++), _sdk, _dill, _options, shard);
     _allWorkers.add(worker);
+    if (shard.isEmpty) _declaredNothing.add(worker);
     return worker;
   }
 
@@ -285,7 +286,8 @@ class WorkerPool {
 
   /// The files the replacement of the worker in [slot] declares: none with
   /// `--isolate-fonts`, as declaring them can load the fonts it is replaced for.
-  Set<String> _replacementShard(int slot) => _isolateFonts ? const {} : _shards[slot];
+  Set<String> _replacementShard(int slot) =>
+      _isolateFonts || _options.coveragePerFile != null ? const {} : _shards[slot];
 
   /// Runs the tests of [names] that contain [filter], only those in [files]
   /// when given.
@@ -721,7 +723,11 @@ class WorkerPool {
             // Its tearDownAll can load fonts too.
             await closeFileEngine(slot);
           }
-          if (startsUnit && (_hasOtherFonts(worker, batchFile) || isOversized(worker))) {
+          // Counters are shared by the isolates or engines of a process, and
+          // declaring the files of a shard already runs code.
+          final needsOwnWorker =
+              _options.coveragePerFile != null && (worker.enginesSpawned > 0 || !_declaredNothing.contains(worker));
+          if (startsUnit && (needsOwnWorker || _hasOtherFonts(worker, batchFile) || isOversized(worker))) {
             // flutter_tester's native FontCollection is shared across Spawn()ed
             // engines in the same worker process and cannot be cleared
             // (flutter/flutter#78997, flutter/flutter#186925, passsy/hottest#39),
@@ -742,6 +748,7 @@ class WorkerPool {
           }
           worker.enginesSpawned += isolation == Isolation.test ? batch.length : (worker.lastFile == batchFile ? 0 : 1);
           worker.lastFile = batchFile;
+          if (_options.coveragePerFile != null) worker.coverageFile = batchFile;
           final pending = worker.runBatch(batch.map(_address).toList());
           var hung = false;
           // Its engine ended without telling which fonts it loaded, so the rest
@@ -1080,7 +1087,10 @@ class WorkerPool {
                       return false;
                     }
                     if (before != null && worker.isIdle) {
-                      _finishedCoverage.add(coverageDiff(before, await worker.coverage(packageName())));
+                      _finishedCoverage.add((
+                        file: splitTestName(names[i]).$1,
+                        report: coverageDiff(before, await worker.coverage(packageName())),
+                      ));
                     }
                     final shared = results[i]!;
                     results[i] = TestResult(
@@ -1186,7 +1196,10 @@ class WorkerPool {
   }
 
   /// Coverage of workers that already exited.
-  final List<vm.SourceReport> _finishedCoverage = [];
+  final List<({String? file, vm.SourceReport report})> _finishedCoverage = [];
+
+  /// Workers that started without declaring any test file.
+  final Set<Worker> _declaredNothing = {};
 
   /// Workers whose full coverage has already been collected.
   final Set<Worker> _coverageCollected = {};
@@ -1199,7 +1212,7 @@ class WorkerPool {
       return;
     }
     worker.coverageSnapshot = null;
-    _finishedCoverage.add(await worker.coverage(packageName()));
+    _finishedCoverage.add(await _coverageOf(worker, packageName()));
   }
 
   /// Whether the first snapshot of this pool is underway, which tells what
@@ -1292,7 +1305,7 @@ class WorkerPool {
       }
     }
     if (report != null) {
-      _finishedCoverage.add(report);
+      _finishedCoverage.add((file: worker.coverageFile, report: report));
     }
   }
 
@@ -1388,12 +1401,20 @@ class WorkerPool {
   ///
   /// A worker that crashed counts with its last snapshot, so tests that ran
   /// in it after that snapshot miss, see [_snapshotCoverage].
-  Future<List<vm.SourceReport>> coverage(String package) async {
+  ///
+  /// `file` is the only test file that ran in the worker, known with
+  /// `--coverage-per-file`.
+  Future<List<({String? file, vm.SourceReport report})>> coverage(String package) async {
     final ran = _workers.where(
       (w) => w.isReady && !w.hasExited && !_retired.contains(w) && !_coverageCollected.contains(w),
     );
-    return [..._finishedCoverage, ...await Future.wait(ran.map((w) => w.coverage(package)))];
+    return [..._finishedCoverage, ...await Future.wait(ran.map((w) => _coverageOf(w, package)))];
   }
+
+  /// With `--coverage-per-file`, only the workers that declare the files at
+  /// the start compile what never ran, once for all the others.
+  Future<({String? file, vm.SourceReport report})> _coverageOf(Worker worker, String package) async =>
+      (file: worker.coverageFile, report: await worker.coverage(package, forceCompile: worker.coverageFile == null));
 
   /// Kills the workers that never got ready, they ran nothing.
   Future<void> exit() => Future.wait(_workers.map((w) => w.isReady ? w.exit() : w.kill()));

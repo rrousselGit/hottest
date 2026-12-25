@@ -196,13 +196,14 @@ Future<int> _runOnce(Options options, StatusLine status) async {
   if (coveragePath != null) {
     phase = Stopwatch()..start();
     final package = packageName();
+    // Like flutter test: the project's own lib, relative to the project.
+    String? pathOf(String uri) =>
+        uri.startsWith('package:$package/') ? 'lib/${uri.split('/').skip(1).join('/')}' : null;
     final coverage = LineCoverage();
-    for (final report in await pool.coverage(package)) {
-      // Like flutter test: the project's own lib, relative to the project.
-      coverage.add(
-        report,
-        (uri) => uri.startsWith('package:$package/') ? 'lib/${uri.split('/').skip(1).join('/')}' : null,
-      );
+    final perFile = <String, LineCoverage>{};
+    for (final (:file, :report) in await pool.coverage(package)) {
+      coverage.add(report, pathOf);
+      if (file != null) (perFile[file] ??= LineCoverage()).add(report, pathOf);
     }
     final String lcov;
     try {
@@ -217,6 +218,19 @@ Future<int> _runOnce(Options options, StatusLine status) async {
     File(coveragePath)
       ..parent.createSync(recursive: true)
       ..writeAsStringSync(lcov);
+    if (options.coveragePerFile case final folder?) {
+      // From earlier runs, of test files that may be gone.
+      if (Directory(folder).existsSync()) {
+        for (final entity in Directory(folder).listSync(recursive: true)) {
+          if (entity is File && entity.path.endsWith('_test.dart.info')) entity.deleteSync();
+        }
+      }
+      for (final MapEntry(key: file, value: ran) in perFile.entries) {
+        File('$folder/$file.info')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(await ran.toLcov());
+      }
+    }
     phases['coverage'] = phase.elapsedMilliseconds;
     markPhase('coverage');
   }

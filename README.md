@@ -391,6 +391,9 @@ Report
   --verbose                     Print where the time went.
   --coverage                    Write coverage/lcov.info.
   --coverage-path=<path>        Write the coverage there instead.
+  --coverage-per-file=<dir>     Also write the coverage of each test file on its
+                                own, to <dir>/<test file>.info. Slower, as each
+                                file then runs in a worker of its own.
   --live=<timeline|workers|log> Show worker progress with a rolling test timeline
                                 (default) or without, in interactive terminals.
                                 log prints the plain log of CI and pipes, a line
@@ -422,6 +425,10 @@ An unmatched range marker fails the run unless the whole file is ignored.
 A line counts as hit if any worker ran it during the initial run or a passing flaky retry.
 Diagnostic reruns of failures are excluded.
 If a worker crashes, hits since its last successful snapshot can be lost.
+
+`--coverage-per-file=<dir>` also writes the lines each test file ran on its own, to `<dir>/test/a_test.dart.info`.
+It runs each file in a worker of its own, which is slower.
+Lines of functions that never ran are only listed in `coverage/lcov.info`.
 
 ---
 

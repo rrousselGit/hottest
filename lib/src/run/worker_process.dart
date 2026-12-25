@@ -291,6 +291,10 @@ class Worker {
   /// The file of the last test sent to this worker.
   String? lastFile;
 
+  /// The only test file that ran code in this worker, with
+  /// `--coverage-per-file`.
+  String? coverageFile;
+
   String get log => _log.toString();
 
   void _onLine(String line) {

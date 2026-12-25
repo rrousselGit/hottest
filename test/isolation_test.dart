@@ -693,6 +693,44 @@ void main() {
     expect(lcov, 'SF:lib/counted.dart\nDA:1,1\nDA:6,1\nLF:2\nLH:2\nend_of_record\n');
   });
 
+  test('--coverage-per-file keeps the coverage of each test file apart', () async {
+    fixture.write(
+      'lib/per_file.dart',
+      'int first() => 1;\nint last() => 2;\nint never() => 3;\nint declared() => 4;\n',
+    );
+    for (final name in ['first', 'last']) {
+      fixture.write('test/per_file_${name}_test.dart', '''
+import 'package:fixture/per_file.dart';
+import 'package:test/test.dart';
+
+void main() {
+  ${name == 'last' ? 'declared();' : ''}
+  test('$name', () => expect($name(), isPositive));
+}
+''');
+    }
+    fixture
+      ..write('coverage/per_file/test/gone_test.dart.info', '')
+      ..write('coverage/per_file/notes.txt', '');
+    final run = await runHottest([
+      '--workers=1',
+      '--coverage-per-file=coverage/per_file',
+      'test/per_file_first_test.dart',
+      'test/per_file_last_test.dart',
+    ]);
+    expect(run.exitCode, 0, reason: run.combined);
+    Set<String> hits(String path) => {
+      for (final line in File('$projectRoot/coverage/$path').readAsLinesSync())
+        if (line.startsWith('DA:') && !line.endsWith(',0')) line.substring(3).split(',').first,
+    };
+    expect(hits('per_file/test/per_file_first_test.dart.info'), {'1'});
+    expect(hits('per_file/test/per_file_last_test.dart.info'), {'2', '4'});
+    expect(hits('lcov.info'), {'1', '2', '4'});
+    expect(File('$projectRoot/coverage/lcov.info').readAsStringSync(), contains('DA:3,0'));
+    expect(File('$projectRoot/coverage/per_file/test/gone_test.dart.info').existsSync(), isFalse);
+    expect(File('$projectRoot/coverage/per_file/notes.txt').existsSync(), isTrue);
+  });
+
   test('a failed retry cannot hide the next passing retry’s hits in the same file', () async {
     fixture
       ..write('lib/retries.dart', '''
